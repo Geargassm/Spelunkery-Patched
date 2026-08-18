@@ -63,7 +63,7 @@
       }
     ],
     "size": 3,
-    "discard_chance_on_air_exposure": 0.6
+    "discard_chance_on_air_exposure": 0.8
   },
   "type": "minecraft:ore"
 }

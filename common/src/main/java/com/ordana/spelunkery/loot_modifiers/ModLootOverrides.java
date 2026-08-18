@@ -1,6 +1,8 @@
 package com.ordana.spelunkery.loot_modifiers;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.ordana.spelunkery.Spelunkery;
 import com.ordana.spelunkery.configs.CommonConfigs;
 import net.mehvahdjukaar.moonlight.api.platform.PlatHelper;
@@ -68,6 +70,90 @@ public class ModLootOverrides extends DynServerResourcesGenerator {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private void boostOrePlacements(ResourceManager manager, List<String> placedFeatures) {
+        for (String placedFeature : placedFeatures) {
+            ResourceLocation target = new ResourceLocation("minecraft", "worldgen/placed_feature/" + placedFeature + ".json");
+
+            try (var stream = manager.getResource(target).orElseThrow().open()) {
+                JsonObject root = RPUtils.deserializeJson(stream).getAsJsonObject();
+                JsonArray placement = root.getAsJsonArray("placement");
+                if (placement == null) throw new IllegalStateException("Placed feature has no placement array");
+
+                boolean alreadyBoosted = false;
+                int insertIndex = -1;
+                for (int i = 0; i < placement.size(); i++) {
+                    JsonElement modifier = placement.get(i);
+                    if (isFivePercentOreBoost(modifier)) {
+                        alreadyBoosted = true;
+                        break;
+                    }
+                    if (insertIndex < 0 && modifier.isJsonObject()) {
+                        JsonElement type = modifier.getAsJsonObject().get("type");
+                        if (type != null && type.isJsonPrimitive() && "minecraft:in_square".equals(type.getAsString())) {
+                            insertIndex = i;
+                        }
+                    }
+                }
+
+                if (!alreadyBoosted) {
+                    if (insertIndex < 0) throw new IllegalStateException("Placed feature has no in_square modifier");
+                    JsonArray boostedPlacement = new JsonArray();
+                    for (int i = 0; i < placement.size(); i++) {
+                        if (i == insertIndex) boostedPlacement.add(createFivePercentOreBoost());
+                        boostedPlacement.add(placement.get(i));
+                    }
+                    root.add("placement", boostedPlacement);
+                }
+
+                dynamicPack.addJson(target, root, ResType.GENERIC);
+            } catch (Exception exception) {
+                getLogger().error("Could not apply the ore placement boost to {}", target, exception);
+            }
+        }
+    }
+
+    private static JsonObject createFivePercentOreBoost() {
+        JsonObject modifier = new JsonObject();
+        modifier.addProperty("type", "minecraft:count");
+
+        JsonObject count = new JsonObject();
+        count.addProperty("type", "minecraft:weighted_list");
+        JsonArray distribution = new JsonArray();
+        distribution.add(weightedInt(1, 19));
+        distribution.add(weightedInt(2, 1));
+        count.add("distribution", distribution);
+        modifier.add("count", count);
+        return modifier;
+    }
+
+    private static JsonObject weightedInt(int value, int weight) {
+        JsonObject entry = new JsonObject();
+        entry.addProperty("data", value);
+        entry.addProperty("weight", weight);
+        return entry;
+    }
+
+    private static boolean isFivePercentOreBoost(JsonElement element) {
+        if (!element.isJsonObject()) return false;
+        JsonObject modifier = element.getAsJsonObject();
+        JsonElement type = modifier.get("type");
+        if (type == null || !type.isJsonPrimitive() || !"minecraft:count".equals(type.getAsString())) return false;
+
+        JsonObject count = modifier.getAsJsonObject("count");
+        if (count == null || !count.has("type") || !"minecraft:weighted_list".equals(count.get("type").getAsString())) return false;
+        JsonArray distribution = count.getAsJsonArray("distribution");
+        return distribution != null && distribution.size() == 2 &&
+                isWeightedInt(distribution.get(0), 1, 19) &&
+                isWeightedInt(distribution.get(1), 2, 1);
+    }
+
+    private static boolean isWeightedInt(JsonElement element, int value, int weight) {
+        if (!element.isJsonObject()) return false;
+        JsonObject entry = element.getAsJsonObject();
+        return entry.has("data") && entry.has("weight") &&
+                entry.get("data").getAsInt() == value && entry.get("weight").getAsInt() == weight;
     }
 
     @Override
@@ -263,19 +349,6 @@ public class ModLootOverrides extends DynServerResourcesGenerator {
         );
 
 
-        var vanillaWorldgenStones = List.of(
-                "ore_andesite_upper",
-                "ore_andesite_lower",
-                "ore_granite_upper",
-                "ore_granite_lower",
-                "ore_diorite_upper",
-                "ore_diorite_lower",
-                "ore_tuff",
-                "ore_dirt",
-                "ore_gravel",
-                "ore_clay"
-        );
-
         var vanillaWorldgenMoss = List.of(
                 "moss_patch",
                 "moss_patch_bonemeal",
@@ -284,6 +357,27 @@ public class ModLootOverrides extends DynServerResourcesGenerator {
 
         var vanillaWorldgenPortabellas = List.of(
                 "dark_forest_vegetation"
+        );
+
+        var vanillaOrePlacements = List.of(
+                "ore_coal_upper",
+                "ore_coal_lower",
+                "ore_iron_upper",
+                "ore_iron_middle",
+                "ore_iron_small",
+                "ore_gold_extra",
+                "ore_gold",
+                "ore_gold_lower",
+                "ore_redstone",
+                "ore_redstone_lower",
+                "ore_diamond",
+                "ore_diamond_large",
+                "ore_diamond_buried",
+                "ore_lapis",
+                "ore_lapis_buried",
+                "ore_emerald",
+                "ore_copper",
+                "ore_copper_large"
         );
 
         //worldgen
@@ -479,13 +573,7 @@ public class ModLootOverrides extends DynServerResourcesGenerator {
 
 
         //worldgen
-        if (CommonConfigs.STONE_STRIPE_FEATURES.get()) {
-
-            //disable vanilla stone patches
-            overrideDataFileGeneric(manager, vanillaWorldgenStones,
-                    "minecraft", "worldgen/placed_feature/",
-                    "overrides/worldgen/placed_feature/", ResType.GENERIC);
-        }
+        boostOrePlacements(manager, vanillaOrePlacements);
 
         if (CommonConfigs.ENABLE_SPOROPHYTES.get()) {
 

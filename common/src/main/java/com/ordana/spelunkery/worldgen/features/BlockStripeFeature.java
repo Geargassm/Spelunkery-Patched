@@ -19,9 +19,13 @@ import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 
 import java.util.List;
-import java.util.Random;
 
 public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
+
+    private static final long RANDOM_MULTIPLIER = 0x5DEECE66DL;
+    private static final long RANDOM_ADDEND = 0xBL;
+    private static final long RANDOM_MASK = (1L << 48) - 1;
+    private static final float RANDOM_FLOAT_DIVISOR = 1 << 24;
 
     public BlockStripeFeature(Codec<BlockStripeFeatureConfig> codec) {
         super(codec);
@@ -30,7 +34,6 @@ public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
     @Override
     public boolean place(FeaturePlaceContext<BlockStripeFeatureConfig> context) {
         if (!CommonConfigs.STONE_STRIPE_FEATURES.get()) return false;
-
 
         BlockStripeFeatureConfig config = context.config();
         BlockPos originPos = context.origin();
@@ -65,25 +68,47 @@ public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
         noise.SetFractalOctaves(1);
         var getX = (originPos.getX() & ~15);
         var getZ = (originPos.getZ() & ~15);
+        int minimumY = chunkGenerator.getMinY();
+        int minimumQuartY = QuartPos.fromBlock(minimumY);
+        int quartHeight = QuartPos.fromBlock(minimumY + chunkGenerator.getGenDepth() - 1) - minimumQuartY + 1;
+        int baseQuartX = QuartPos.fromBlock(getX);
+        int baseQuartZ = QuartPos.fromBlock(getZ);
+        boolean useBiomeFilter = config.useBiomeFilter && config.biomes != null;
+        byte[] biomeMatches = useBiomeFilter ? new byte[16 * quartHeight] : null;
+        boolean useSecondTarget = config.useSecondTarget && config.secondTarget != null && config.secondTargetPlacer != null;
+        BlockPos.MutableBlockPos currentPos = new BlockPos.MutableBlockPos();
 
         for (int x = getX; x < getX + 16; x++) {
+            int localQuartX = QuartPos.fromBlock(x) - baseQuartX;
             for (int z = getZ; z < getZ + 16; z++) {
-                var heightmap = worldGenLevel.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
-                for (int y = chunkGenerator.getMinY(); y < heightmap - config.surfaceOffset; y++) {
-                    BlockPos currentPos = new BlockPos(x, y, z);
+                int localQuartZ = QuartPos.fromBlock(z) - baseQuartZ;
+                int biomeColumnBase = (localQuartX * 4 + localQuartZ) * quartHeight;
+                int maximumY = worldGenLevel.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - config.surfaceOffset;
+                int startY = minimumY;
+                if (config.useHeightFilter) {
+                    int surfaceY = cachedChunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
+                    startY = Math.max(startY, surfaceY - config.bottomOffset + 1);
+                }
 
-                    if (config.biomes != null && config.useBiomeFilter) {
-                        if (!config.biomes.contains(cachedChunk.getNoiseBiome(QuartPos.fromBlock(currentPos.getX()), QuartPos.fromBlock(currentPos.getY()), QuartPos.fromBlock(currentPos.getZ())))) {
-                            continue;
+                for (int y = startY; y < maximumY; y++) {
+                    currentPos.set(x, y, z);
+
+                    if (useBiomeFilter) {
+                        int localQuartY = QuartPos.fromBlock(y) - minimumQuartY;
+                        int biomeIndex = biomeColumnBase + localQuartY;
+                        byte biomeMatch = biomeMatches[biomeIndex];
+                        if (biomeMatch == 0) {
+                            boolean matches = config.biomes.contains(cachedChunk.getNoiseBiome(
+                                    QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z)));
+                            biomeMatch = (byte) (matches ? 2 : 1);
+                            biomeMatches[biomeIndex] = biomeMatch;
                         }
+                        if (biomeMatch == 1) continue;
                     }
 
                     BlockState currentState = cachedChunk.getBlockState(currentPos);
                     boolean isTarget1 = currentState.is(config.firstTarget);
-                    boolean isTarget2 = false;
-
-                    if (config.secondTarget != null && config.secondTargetPlacer != null)
-                        isTarget2 = config.useSecondTarget && currentState.is(config.secondTarget);
+                    boolean isTarget2 = useSecondTarget && currentState.is(config.secondTarget);
                     if (!isTarget1 && !isTarget2) continue;
 
                     domainWarpedVector.x = x;
@@ -94,39 +119,34 @@ public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
                     cellValue = (cellValue * 0.5F + 0.5F);
                     int stoneIndex = Mth.floor((cellValue) * config.firstTargetPlacer.size());
 
-                    float seed = cellValue * 1000000;
-                    Random patchRandom = new Random((long) seed);
-                    boolean isBlankPatch = (patchRandom.nextFloat() < config.blankPatchChance) || cellBufferNoise.GetNoise(domainWarpedVector.x, domainWarpedVector.y, domainWarpedVector.z) > -0.1;
-
-                    /*
-                    if (CommonConfigs.CROSS_SECTION.get()) {
-                        if (z < 0 && y < 128)
-                            cachedChunk.setBlockState(currentPos, Blocks.BARRIER.defaultBlockState(), false);
+                    List<StoneEntry> patternList = isTarget1 ? config.firstTargetPlacer : config.secondTargetPlacer;
+                    StoneEntry stoneEntry = null;
+                    if (stoneIndex >= 0 && stoneIndex < patternList.size()) {
+                        stoneEntry = patternList.get(stoneIndex);
+                        if (!stoneEntry.getStonePattern().hasAnyPlacement()) continue;
                     }
-                     */
-                    if (!isBlankPatch) {
-                        if (!config.useHeightFilter || (y > (cachedChunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - config.bottomOffset))) {
 
-                            List<StoneEntry> patternList = null;
-                            if (isTarget1) patternList = config.firstTargetPlacer;
-                            else if (isTarget2) patternList = config.secondTargetPlacer;
+                    long patchSeed = (long) (cellValue * 1000000.0F);
+                    if (firstRandomFloat(patchSeed) < config.blankPatchChance ||
+                            cellBufferNoise.GetNoise(domainWarpedVector.x, domainWarpedVector.y, domainWarpedVector.z) > -0.1) continue;
 
-
-                            if (patternList != null) {
-                                StoneEntry stoneEntry = patternList.get(stoneIndex);
-                                StonePattern stonePattern = stoneEntry.getStonePattern();
-
-                                if (stonePattern.shouldPlacePrimaryStone(currentPos)) {
-                                    worldGenLevel.setBlock(currentPos, stoneEntry.getPrimaryStoneState(worldGenLevel, currentPos), Block.UPDATE_CLIENTS);
-                                } else if (stonePattern.shouldPlaceSecondaryStone(currentPos)) {
-                                    worldGenLevel.setBlock(currentPos, stoneEntry.getSecondaryStoneState(worldGenLevel, currentPos), Block.UPDATE_CLIENTS);
-                                }
-                            }
-                        }
+                    if (stoneEntry == null) stoneEntry = patternList.get(stoneIndex);
+                    StonePattern stonePattern = stoneEntry.getStonePattern();
+                    int placement = stonePattern.getPlacement(currentPos);
+                    if (placement == StonePattern.PLACE_PRIMARY) {
+                        worldGenLevel.setBlock(currentPos, stoneEntry.getPrimaryStoneState(worldGenLevel, currentPos), Block.UPDATE_CLIENTS);
+                    } else if (placement == StonePattern.PLACE_SECONDARY) {
+                        worldGenLevel.setBlock(currentPos, stoneEntry.getSecondaryStoneState(worldGenLevel, currentPos), Block.UPDATE_CLIENTS);
                     }
                 }
             }
         }
         return false;
+    }
+
+    static float firstRandomFloat(long seed) {
+        long scrambledSeed = (seed ^ RANDOM_MULTIPLIER) & RANDOM_MASK;
+        long nextSeed = (scrambledSeed * RANDOM_MULTIPLIER + RANDOM_ADDEND) & RANDOM_MASK;
+        return (nextSeed >>> 24) / RANDOM_FLOAT_DIVISOR;
     }
 }

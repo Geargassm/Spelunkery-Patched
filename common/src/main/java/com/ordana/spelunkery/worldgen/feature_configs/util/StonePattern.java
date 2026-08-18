@@ -5,7 +5,11 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 
 public class StonePattern {
-    private FastNoiseLite noise;
+    public static final int PLACE_NOTHING = 0;
+    public static final int PLACE_PRIMARY = 1;
+    public static final int PLACE_SECONDARY = 2;
+
+    private final FastNoiseLite noise;
     private final int noiseSeed;
     private final float primaryMin;
     private final float primaryMax;
@@ -48,6 +52,25 @@ public class StonePattern {
 
     public void setSeed(int seed){
         this.noise.SetSeed(seed);
+    }
+
+    public boolean hasAnyPlacement() {
+        return primaryMin < primaryMax || secondaryMin < secondaryMax;
+    }
+
+    public int getPlacement(BlockPos blockPos) {
+        float x = blockPos.getX();
+        float y = blockPos.getY();
+        float z = blockPos.getZ();
+        y /= verticalScale;
+        float value = this.noise.GetNoise(x, y, z);
+        if (value < primaryMax && value > primaryMin) {
+            return PLACE_PRIMARY;
+        }
+        if (value < secondaryMax && value > secondaryMin) {
+            return PLACE_SECONDARY;
+        }
+        return PLACE_NOTHING;
     }
 
     public boolean shouldPlacePrimaryStone(BlockPos blockPos){
