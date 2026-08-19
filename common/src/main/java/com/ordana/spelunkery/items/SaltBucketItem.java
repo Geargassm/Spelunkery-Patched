@@ -52,7 +52,8 @@ public class SaltBucketItem extends Item {
     }
 
     public int getAmount(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("salt");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("salt");
     }
 
     public int getSaltToPlace(ItemStack stack) {

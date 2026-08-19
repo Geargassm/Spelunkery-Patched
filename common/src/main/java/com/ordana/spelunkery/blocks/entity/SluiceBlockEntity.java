@@ -42,7 +42,6 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
@@ -201,8 +200,8 @@ public class SluiceBlockEntity extends RandomizableContainerBlockEntity {
 
     public static List getItemsAtAndAbove(BlockPos pos, Level level) {
         var aABB = new AABB(pos.above());
-        return new ArrayList<>(level.getEntitiesOfClass(ItemEntity.class, aABB,
-                EntitySelector.ENTITY_STILL_ALIVE));
+        //getEntitiesOfClass already hands back a fresh list, so copying it again just doubled the garbage
+        return level.getEntitiesOfClass(ItemEntity.class, aABB, EntitySelector.ENTITY_STILL_ALIVE);
     }
 
     public static boolean createFilteredItems(BlockPos pos, Level level, SluiceBlockEntity entity) {

@@ -50,9 +50,9 @@ public class MagneticCompassItem extends Item {
     @Override
     public void appendHoverText(@NotNull ItemStack stack, @Nullable Level level, @NotNull List<Component> tooltip, @NotNull TooltipFlag context) {
         if (ClientConfigs.ENABLE_TOOLTIPS.get()) {
-            CompoundTag compoundTag = stack.getOrCreateTag();
+            CompoundTag compoundTag = stack.getTag();
             tooltip.add(Component.translatable("tooltip.spelunkery.player_pos", getPlayerX(stack), getPlayerZ(stack)).setStyle(Style.EMPTY.applyFormat(ChatFormatting.DARK_GREEN)));
-            if (compoundTag.contains("magnetitePos")) {
+            if (compoundTag != null && compoundTag.contains("magnetitePos")) {
                 BlockPos blockPos = NbtUtils.readBlockPos(compoundTag.getCompound("magnetitePos"));
                 tooltip.add(Component.translatable("tooltip.spelunkery.magnetite_pos", blockPos.getX(), blockPos.getZ()).setStyle(Style.EMPTY.applyFormat(ChatFormatting.DARK_GREEN)));
             }
@@ -71,7 +71,8 @@ public class MagneticCompassItem extends Item {
     }
 
     public int getPlayerX(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("ex");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("ex");
     }
 
     public void setPlayerZ(ItemStack stack, int amount) {
@@ -79,7 +80,8 @@ public class MagneticCompassItem extends Item {
     }
 
     public int getPlayerZ(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("zed");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("zed");
     }
 
     //Override
@@ -97,13 +99,13 @@ public class MagneticCompassItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(@NotNull Level level, @NotNull Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        CompoundTag compoundTag = stack.getOrCreateTag();
-        if (compoundTag.contains("magnetitePos")) {
+        CompoundTag compoundTag = stack.getTag();
+        if (compoundTag != null && compoundTag.contains("magnetitePos")) {
             BlockPos blockPos = NbtUtils.readBlockPos(compoundTag.getCompound("magnetitePos"));
             player.displayClientMessage(Component.translatable("tooltip.spelunkery.magnetite_pos", blockPos.getX(), blockPos.getZ()).setStyle(Style.EMPTY.applyFormat(ChatFormatting.DARK_GREEN)), true);
         } else player.displayClientMessage(Component.translatable("tooltip.spelunkery.player_pos", getPlayerX(stack), getPlayerZ(stack)).setStyle(Style.EMPTY.applyFormat(ChatFormatting.DARK_GREEN)), true);
         if (player.isSecondaryUseActive()) {
-            compoundTag.remove("magnetitePos");
+            if (compoundTag != null) compoundTag.remove("magnetitePos");
             level.gameEvent(player, ModGameEvents.COMPASS_PING_EVENT.get(), player.blockPosition());
         }
         return new InteractionResultHolder<>(InteractionResult.SUCCESS, stack);
@@ -127,19 +129,24 @@ public class MagneticCompassItem extends Item {
 
             }
 
-            CompoundTag compoundTag = stack.getOrCreateTag();
+            CompoundTag compoundTag = stack.getTag();
+            boolean tracking = compoundTag != null && compoundTag.contains("magnetitePos");
             tickCounter++;
             if (tickCounter == 100) {
-                if (!compoundTag.contains("magnetitePos")) level.gameEvent(entity, ModGameEvents.COMPASS_PING_EVENT.get(), entity.blockPosition());
+                if (!tracking) level.gameEvent(entity, ModGameEvents.COMPASS_PING_EVENT.get(), entity.blockPosition());
                 setTickCounter(0);
             }
 
-            Optional<ResourceKey<Level>> optional = getDimension(compoundTag);
-            if (optional.isPresent() && optional.get() == level.dimension() && compoundTag.contains("magnetitePos")) {
-                BlockPos blockPos = NbtUtils.readBlockPos(compoundTag.getCompound("magnetitePos"));
-                if (!level.isInWorldBounds(blockPos) || !level.getBlockState(blockPos).is(ModBlocks.RAW_MAGNETITE_BLOCK.get())) {
-                    compoundTag.remove("magnetitePos");
-                    level.gameEvent(entity, ModGameEvents.COMPASS_PING_EVENT.get(), entity.blockPosition());
+            //only decode the stored dimension when something is actually being tracked; the codec
+            //parse used to run on every compass on every tick just to be discarded
+            if (tracking) {
+                Optional<ResourceKey<Level>> optional = getDimension(compoundTag);
+                if (optional.isPresent() && optional.get() == level.dimension()) {
+                    BlockPos blockPos = NbtUtils.readBlockPos(compoundTag.getCompound("magnetitePos"));
+                    if (!level.isInWorldBounds(blockPos) || !level.getBlockState(blockPos).is(ModBlocks.RAW_MAGNETITE_BLOCK.get())) {
+                        compoundTag.remove("magnetitePos");
+                        level.gameEvent(entity, ModGameEvents.COMPASS_PING_EVENT.get(), entity.blockPosition());
+                    }
                 }
             }
 

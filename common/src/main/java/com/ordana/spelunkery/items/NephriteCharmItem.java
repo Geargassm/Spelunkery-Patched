@@ -8,6 +8,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerLevel;
@@ -140,6 +141,7 @@ public class NephriteCharmItem extends Item {
     }
 
     public int getStoredXP(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("xp");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("xp");
     }
 }

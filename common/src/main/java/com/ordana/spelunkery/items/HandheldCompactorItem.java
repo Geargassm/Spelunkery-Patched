@@ -101,6 +101,10 @@ public class HandheldCompactorItem extends Item {
             return;
         }
 
+        //decide what the mode allows once, so a slot that cannot be compacted costs only a map lookup
+        boolean compactNuggets = mode == CompressionMode.NUGGETS_TO_INGOTS || mode == CompressionMode.ALL;
+        boolean compactIngots = mode == CompressionMode.INGOTS_TO_BLOCKS || mode == CompressionMode.ALL;
+
         var inventory = player.getInventory();
 
         for (int i = 0; i < inventory.getContainerSize(); i++) {
@@ -110,19 +114,23 @@ public class HandheldCompactorItem extends Item {
                 continue;
             }
 
-            doCompacting(getCompressedNugget(foundItem), foundItem, player, mode, CompressionMode.NUGGETS_TO_INGOTS);
-            doCompacting(getCompressedIngot(foundItem), foundItem, player, mode, CompressionMode.INGOTS_TO_BLOCKS);
+            if (compactNuggets) doCompacting(NUGGET_COMPACTING.get().get(foundItem.getItem()), foundItem, player);
+            if (compactIngots) doCompacting(INGOT_COMPACTING.get().get(foundItem.getItem()), foundItem, player);
 
         }
 
     }
 
-    private static void doCompacting(Optional<ItemStack> compressionType, ItemStack sourceItem, Player player, CompressionMode currentMode, CompressionMode targetMode) {
-        if (compressionType.isEmpty() || currentMode != targetMode && currentMode != CompressionMode.ALL) {
+    /**
+     * Takes the compacted item rather than a stack, so the result is only instantiated for a slot
+     * that is actually being compacted instead of once per inventory slot per tick.
+     */
+    private static void doCompacting(@Nullable Item compacted, ItemStack sourceItem, Player player) {
+        if (compacted == null) {
             return;
         }
 
-        ItemStack newStack = compressionType.get();
+        ItemStack newStack = compacted.getDefaultInstance();
 
         if (!player.getInventory().add(newStack)) {
             player.drop(newStack, false);
@@ -228,8 +236,8 @@ public class HandheldCompactorItem extends Item {
     }
 
     public static CompressionMode getMode(ItemStack stack) {
-        CompoundTag tag = stack.getOrCreateTag();
-        if (tag.contains("mode")) return CompressionMode.valueOf(tag.getString("mode").toUpperCase(Locale.ROOT));
+        CompoundTag tag = stack.getTag();
+        if (tag != null && tag.contains("mode")) return CompressionMode.valueOf(tag.getString("mode").toUpperCase(Locale.ROOT));
         else return CompressionMode.DISABLED;
     }
 

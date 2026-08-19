@@ -4,6 +4,7 @@ import com.ordana.spelunkery.configs.ClientConfigs;
 import dev.architectury.injectables.annotations.PlatformOnly;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.CriteriaTriggers;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerPlayer;
@@ -70,6 +71,7 @@ public class DepthGaugeItem extends Item {
     }
 
     public int getYLevel(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("depth");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("depth");
     }
 }

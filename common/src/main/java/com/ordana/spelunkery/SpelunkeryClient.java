@@ -20,9 +20,7 @@ import net.minecraft.client.particle.ExplodeParticle;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import net.minecraft.client.renderer.item.ItemProperties;
-import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -100,10 +98,10 @@ public class SpelunkeryClient {
                 (stack, world, entity, seed) -> stack.getTag() != null ? (HandheldCompactorItem.getMode(stack).ordinal() / 4f) : 0f);
 
         ItemProperties.register(ModItems.MAGNETIC_COMPASS.get(), Spelunkery.res("angle"),
-                new MagneticCompassItemPropertyFunction(((clientLevel, itemStack, entity) -> MagneticCompassItem.isMagnetiteNearby(itemStack) ? MagneticCompassItem.getMagnetitePos(itemStack.getOrCreateTag()) : MagneticCompassItem.getNorthPosition(clientLevel))));
+                new MagneticCompassItemPropertyFunction(((clientLevel, itemStack, entity) -> MagneticCompassItem.isMagnetiteNearby(itemStack) ? MagneticCompassItem.getMagnetitePos(itemStack.getTag()) : MagneticCompassItem.getNorthPosition(clientLevel))));
 
         ItemProperties.register(ModItems.TUNING_FORK.get(), Spelunkery.res("angle"),
-                new MagneticCompassItemPropertyFunction(((clientLevel, itemStack, entity) -> AmethystTuningForkItem.getAmethystPos(itemStack.getOrCreateTag()))));
+                new MagneticCompassItemPropertyFunction(((clientLevel, itemStack, entity) -> AmethystTuningForkItem.isAmethystNearby(itemStack) ? AmethystTuningForkItem.getAmethystPos(itemStack.getTag()) : null)));
 
         ItemProperties.register(ModItems.SALT_BUCKET.get(), Spelunkery.res("salt"),
                 (stack, world, entity, seed) -> stack.getTag() != null ? (stack.getTag().getInt("salt") / 8f) : 0);
@@ -141,27 +139,49 @@ public class SpelunkeryClient {
 
     @EventCalled
     private static void registerBlockColors(ClientHelper.BlockColorEvent event) {
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_BLOCK.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_STAIRS.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_SLAB.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_WALL.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.POLISHED_ROCK_SALT.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.POLISHED_ROCK_SALT_STAIRS.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.POLISHED_ROCK_SALT_SLAB.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.POLISHED_ROCK_SALT_WALL.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_BRICKS.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_BRICK_STAIRS.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_BRICK_SLAB.get());
-        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(event, blockState, blockAndTintGetter, blockPos, i), ModBlocks.ROCK_SALT_BRICK_WALL.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_BLOCK.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_STAIRS.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_SLAB.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_WALL.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.POLISHED_ROCK_SALT.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.POLISHED_ROCK_SALT_STAIRS.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.POLISHED_ROCK_SALT_SLAB.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.POLISHED_ROCK_SALT_WALL.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_BRICKS.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_BRICK_STAIRS.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_BRICK_SLAB.get());
+        event.register((blockState, blockAndTintGetter, blockPos, i) -> getSaltTint(blockState), ModBlocks.ROCK_SALT_BRICK_WALL.get());
     }
 
-    private static int getSaltTint(ClientHelper.BlockColorEvent event, BlockState state, BlockAndTintGetter level, BlockPos pos, int i) {
-        //int original = event.getColor(state, level, pos, i);
+    private static int getSaltTint(BlockState state) {
+        int light = state.getValue(RockSaltBlock.LIGHT);
+        int[] tints = SaltTints.BY_LIGHT;
+        return light >= 0 && light < tints.length ? tints[light] : mixSaltTint(light);
+    }
 
+    private static int mixSaltTint(int light) {
         //interpolate between color and brown
-        float percentage = 10f / state.getValue(RockSaltBlock.LIGHT);
+        float percentage = 10f / light;
         int brown = 0xf5df9d;
         return new RGBColor(0).asLAB().mixWith(new RGBColor(brown).asLAB(), percentage).asRGB().toInt();
+    }
+
+    /**
+     * The salt tint only depends on the block's light level, so every possible value is mixed once
+     * instead of allocating six colour objects per block face while chunks are meshed. The table is
+     * built when this holder is first touched; class initialisation makes that safe on the meshing
+     * threads without any locking of our own.
+     */
+    private static final class SaltTints {
+        private static final int[] BY_LIGHT = build();
+
+        private static int[] build() {
+            int max = 0;
+            for (Integer value : RockSaltBlock.LIGHT.getPossibleValues()) max = Math.max(max, value);
+            int[] tints = new int[max + 1];
+            for (int light = 0; light <= max; light++) tints[light] = mixSaltTint(light);
+            return tints;
+        }
     }
 
     private static void registerEntityRenderers(ClientHelper.EntityRendererEvent event) {

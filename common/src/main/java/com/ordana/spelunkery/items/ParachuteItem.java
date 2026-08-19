@@ -14,6 +14,7 @@ import net.mehvahdjukaar.moonlight.api.util.math.MthUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerLevel;
@@ -63,7 +64,8 @@ public class ParachuteItem extends Item implements IFirstPersonAnimationProvider
     }
 
     public boolean getUsed(ItemStack stack) {
-        return stack.getOrCreateTag().getBoolean("used");
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.getBoolean("used");
     }
 
     public void setActive(ItemStack stack, boolean active) {
@@ -71,7 +73,8 @@ public class ParachuteItem extends Item implements IFirstPersonAnimationProvider
     }
 
     public static boolean getActive(ItemStack stack) {
-        return stack.getOrCreateTag().getBoolean("active");
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.getBoolean("active");
     }
 
     private int tickCounter = 0;

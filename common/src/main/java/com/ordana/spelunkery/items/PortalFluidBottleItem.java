@@ -85,11 +85,11 @@ public class PortalFluidBottleItem extends HoneyBottleItem {
     @Override
     public void appendHoverText(@NotNull ItemStack stack, @Nullable Level level, @NotNull List<Component> tooltip, @NotNull TooltipFlag context) {
         if (ClientConfigs.ENABLE_TOOLTIPS.get()) {
-            CompoundTag compoundTag = stack.getOrCreateTag();
+            CompoundTag compoundTag = stack.getTag();
 
             if (getBoolean(stack)) tooltip.add(Component.translatable("tooltip.spelunkery.rhymes_with_tears_0").setStyle(Style.EMPTY.applyFormat(ChatFormatting.DARK_PURPLE)));
             else tooltip.add(Component.translatable("tooltip.spelunkery.rhymes_with_tears_1", getBoolean(stack)).setStyle(Style.EMPTY.applyFormat(ChatFormatting.DARK_PURPLE)));
-            if (compoundTag.contains("anchorPos") && CommonConfigs.PORTAL_FLUID_DRINKING.get()) {
+            if (compoundTag != null && compoundTag.contains("anchorPos") && CommonConfigs.PORTAL_FLUID_DRINKING.get()) {
                 BlockPos blockPos = NbtUtils.readBlockPos(compoundTag.getCompound("anchorPos"));
                 tooltip.add(Component.translatable("tooltip.spelunkery.portal_fluid_pos", blockPos.getX(), blockPos.getY(), blockPos.getZ()).setStyle(Style.EMPTY.applyFormat(ChatFormatting.LIGHT_PURPLE)));
             }
@@ -110,7 +110,8 @@ public class PortalFluidBottleItem extends HoneyBottleItem {
     }
 
     public boolean getBoolean(@NotNull ItemStack stack) {
-        return stack.getOrCreateTag().getBoolean("bool");
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.getBoolean("bool");
     }
 
     private static boolean inPortalDimension(@NotNull Level level) {

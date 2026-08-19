@@ -38,9 +38,9 @@ public class MagnetItem extends Item {
     @Override
     public void appendHoverText(@NotNull ItemStack stack, @Nullable Level level, @NotNull List<Component> tooltip, @NotNull TooltipFlag context) {
         if (ClientConfigs.ENABLE_TOOLTIPS.get()) {
-            CompoundTag compoundTag = stack.getOrCreateTag();
-            if (compoundTag.getBoolean("active")) tooltip.add(Component.translatable("tooltip.spelunkery.active").setStyle(Style.EMPTY.applyFormats(ChatFormatting.DARK_GREEN, ChatFormatting.ITALIC)));
-            if (!compoundTag.getBoolean("active")) tooltip.add(Component.translatable("tooltip.spelunkery.inactive").setStyle(Style.EMPTY.applyFormats(ChatFormatting.DARK_RED, ChatFormatting.ITALIC)));
+            boolean active = isActive(stack);
+            if (active) tooltip.add(Component.translatable("tooltip.spelunkery.active").setStyle(Style.EMPTY.applyFormats(ChatFormatting.DARK_GREEN, ChatFormatting.ITALIC)));
+            if (!active) tooltip.add(Component.translatable("tooltip.spelunkery.inactive").setStyle(Style.EMPTY.applyFormats(ChatFormatting.DARK_RED, ChatFormatting.ITALIC)));
             if (InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), Minecraft.getInstance().options.keyShift.key.getValue())) {
                 tooltip.add(Component.translatable("tooltip.spelunkery.item_magnet_1", getMagnetRange()).setStyle(Style.EMPTY.applyFormat(ChatFormatting.GRAY)));
                 tooltip.add(Component.translatable("tooltip.spelunkery.item_magnet_2").setStyle(Style.EMPTY.applyFormat(ChatFormatting.GRAY)));
@@ -60,16 +60,23 @@ public class MagnetItem extends Item {
 
     public static void toggleMagnet(Player player, ItemStack stack, Level level) {
         if(!player.level.isClientSide && stack.getItem() instanceof MagnetItem){
-            boolean active = stack.getOrCreateTag().contains("active") && stack.getOrCreateTag().getBoolean("active");
+            CompoundTag tag = stack.getOrCreateTag();
+            boolean active = tag.contains("active") && tag.getBoolean("active");
             var beaconSound = active ? SoundEvents.BEACON_DEACTIVATE : SoundEvents.BEACON_ACTIVATE;
             level.playSound(null, player.blockPosition(), beaconSound, SoundSource.BLOCKS, 1.0f, 2.0f);
-            stack.getOrCreateTag().putBoolean("active", !active);
+            tag.putBoolean("active", !active);
         }
     }
 
     @Override
     public boolean isFoil(ItemStack stack){
-        return stack.getOrCreateTag().contains("active") && stack.getOrCreateTag().getBoolean("active");
+        return isActive(stack);
+    }
+
+    /** Reads the toggle without attaching NBT; called every tick and every frame the magnet is drawn. */
+    public static boolean isActive(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.contains("active") && tag.getBoolean("active");
     }
 
     public int getMagnetRange() {
@@ -82,10 +89,12 @@ public class MagnetItem extends Item {
             return;
         }
 
-        CompoundTag tag = stack.getOrCreateTag();
-        if (tag.contains("active") && tag.getBoolean("active")) {
+        if (isActive(stack)) {
             int r = getMagnetRange();
-            AABB area = new AABB(entity.position().add(-r, -r, -r), entity.position().add(r, r, r));
+            double x = entity.getX();
+            double y = entity.getY();
+            double z = entity.getZ();
+            AABB area = new AABB(x - r, y - r, z - r, x + r, y + r, z + r);
 
             List<ItemEntity> items = level.getEntities(EntityType.ITEM, area,
                     item -> item.isAlive() && (!level.isClientSide || item.tickCount > 1) &&
@@ -93,15 +102,29 @@ public class MagnetItem extends Item {
                             !item.getItem().isEmpty() /*&& !item.getPersistentData().contains("PreventRemoteMovement") && this.canPickupStack(tag, item.getItem())*/
             );
 
-            items.forEach(item -> {
-                Vec3 vec3 = new Vec3(entity.getX() - item.getX(), entity.getY() - item.getY(), entity.getZ() - item.getZ());
-                double d = vec3.lengthSqr();
-                if (d < 64.0) {
-                    double e = 1.0 - Math.sqrt(d) / 8.0;
-                    item.setDeltaMovement(item.getDeltaMovement().add(vec3.normalize().scale(e * e * 0.1)));
-                }
-            });
+            for (ItemEntity item : items) {
+                pullTowards(item, x, y, z);
+            }
         }
+    }
+
+    /**
+     * Nudges an item entity towards the given point. Works in doubles so the pull costs no
+     * intermediate vectors; item frames and inventory magnets both run this every tick.
+     */
+    public static void pullTowards(ItemEntity item, double x, double y, double z) {
+        double dx = x - item.getX();
+        double dy = y - item.getY();
+        double dz = z - item.getZ();
+        double d = dx * dx + dy * dy + dz * dz;
+        if (d >= 64.0) return;
+
+        double length = Math.sqrt(d);
+        double e = 1.0 - length / 8.0;
+        //Vec3.normalize() collapses to zero below this threshold, so match it rather than dividing
+        double scale = length < 1.0E-4 ? 0.0 : (e * e * 0.1) / length;
+        Vec3 movement = item.getDeltaMovement();
+        item.setDeltaMovement(movement.x + dx * scale, movement.y + dy * scale, movement.z + dz * scale);
     }
 
 }

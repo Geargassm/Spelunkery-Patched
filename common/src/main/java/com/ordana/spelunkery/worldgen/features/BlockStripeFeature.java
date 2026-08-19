@@ -18,6 +18,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 
+import java.util.Arrays;
 import java.util.List;
 
 public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
@@ -26,6 +27,56 @@ public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
     private static final long RANDOM_ADDEND = 0xBL;
     private static final long RANDOM_MASK = (1L << 48) - 1;
     private static final float RANDOM_FLOAT_DIVISOR = 1 << 24;
+
+    /*
+     * These three generators were rebuilt on every place() call, so a world with ten stripe features
+     * configured allocated thirty of them per chunk. FastNoiseLite only mutates state from its Set*
+     * methods and reads it from the query methods, so once configured an instance is immutable and
+     * can be shared by the worldgen threads. They are final and set up here, which publishes the
+     * configuration safely to every thread that later reads them.
+     */
+    private static final FastNoiseLite CELL_NOISE = new FastNoiseLite();
+    private static final FastNoiseLite CELL_BUFFER_NOISE = new FastNoiseLite();
+    private static final FastNoiseLite WARP_NOISE = new FastNoiseLite();
+
+    static {
+        CELL_NOISE.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
+        CELL_NOISE.SetCellularReturnType(FastNoiseLite.CellularReturnType.CellValue);
+        CELL_NOISE.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
+        CELL_NOISE.SetRotationType3D(FastNoiseLite.RotationType3D.ImproveXZPlanes);
+        CELL_NOISE.SetFrequency(0.01F);
+        CELL_NOISE.SetFractalOctaves(1);
+
+        CELL_BUFFER_NOISE.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
+        CELL_BUFFER_NOISE.SetCellularReturnType(FastNoiseLite.CellularReturnType.Distance2Div);
+        CELL_BUFFER_NOISE.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
+        CELL_BUFFER_NOISE.SetRotationType3D(FastNoiseLite.RotationType3D.ImproveXZPlanes);
+        CELL_BUFFER_NOISE.SetFrequency(0.01F);
+        CELL_BUFFER_NOISE.SetFractalOctaves(1);
+
+        WARP_NOISE.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
+        WARP_NOISE.SetRotationType3D(FastNoiseLite.RotationType3D.ImproveXZPlanes);
+        WARP_NOISE.SetFrequency(0.03F);
+        WARP_NOISE.SetDomainWarpAmp(1.5F);
+        WARP_NOISE.SetFractalOctaves(1);
+    }
+
+    /**
+     * Scratch space for the per-column biome lookups. Worldgen threads are pooled and long lived, so
+     * each keeps one buffer instead of every feature allocating a fresh one for every chunk it visits.
+     */
+    private static final ThreadLocal<byte[]> BIOME_MATCHES = new ThreadLocal<>();
+
+    private static byte[] biomeMatchBuffer(int size) {
+        byte[] buffer = BIOME_MATCHES.get();
+        if (buffer == null || buffer.length < size) {
+            buffer = new byte[size];
+            BIOME_MATCHES.set(buffer);
+            return buffer;
+        }
+        Arrays.fill(buffer, 0, size, (byte) 0);
+        return buffer;
+    }
 
     public BlockStripeFeature(Codec<BlockStripeFeatureConfig> codec) {
         super(codec);
@@ -40,32 +91,12 @@ public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
         WorldGenLevel worldGenLevel = context.level();
         ChunkGenerator chunkGenerator = context.chunkGenerator();
         ChunkAccess cachedChunk = worldGenLevel.getChunk(originPos);
-        FastNoiseLite cellNoise = new FastNoiseLite();
-
-        cellNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
-        cellNoise.SetCellularReturnType(FastNoiseLite.CellularReturnType.CellValue);
-        cellNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
-        cellNoise.SetRotationType3D(FastNoiseLite.RotationType3D.ImproveXZPlanes);
-        cellNoise.SetFrequency(0.01F);
-        cellNoise.SetFractalOctaves(1);
-
-        FastNoiseLite cellBufferNoise = new FastNoiseLite();
-        cellBufferNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
-        cellBufferNoise.SetCellularReturnType(FastNoiseLite.CellularReturnType.Distance2Div);
-        cellBufferNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
-        cellBufferNoise.SetRotationType3D(FastNoiseLite.RotationType3D.ImproveXZPlanes);
-        cellBufferNoise.SetFrequency(0.01F);
-        cellBufferNoise.SetFractalOctaves(1);
-
-        FastNoiseLite noise = new FastNoiseLite();
-        noise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
-        noise.SetRotationType3D(FastNoiseLite.RotationType3D.ImproveXZPlanes);
-        noise.SetFrequency(0.03F);
-        noise.SetDomainWarpAmp(1.5F);
+        FastNoiseLite cellNoise = CELL_NOISE;
+        FastNoiseLite cellBufferNoise = CELL_BUFFER_NOISE;
+        FastNoiseLite noise = WARP_NOISE;
 
         FastNoiseLite.Vector3 domainWarpedVector = new FastNoiseLite.Vector3(0, 0, 0);
 
-        noise.SetFractalOctaves(1);
         var getX = (originPos.getX() & ~15);
         var getZ = (originPos.getZ() & ~15);
         int minimumY = chunkGenerator.getMinY();
@@ -74,7 +105,7 @@ public class BlockStripeFeature extends Feature<BlockStripeFeatureConfig> {
         int baseQuartX = QuartPos.fromBlock(getX);
         int baseQuartZ = QuartPos.fromBlock(getZ);
         boolean useBiomeFilter = config.useBiomeFilter && config.biomes != null;
-        byte[] biomeMatches = useBiomeFilter ? new byte[16 * quartHeight] : null;
+        byte[] biomeMatches = useBiomeFilter ? biomeMatchBuffer(16 * quartHeight) : null;
         boolean useSecondTarget = config.useSecondTarget && config.secondTarget != null && config.secondTargetPlacer != null;
         BlockPos.MutableBlockPos currentPos = new BlockPos.MutableBlockPos();
 

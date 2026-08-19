@@ -14,6 +14,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerPlayer;
@@ -79,7 +80,8 @@ public class PortalFluidBucketItem extends BucketItem {
     }
 
     public boolean getBoolean(@NotNull ItemStack stack) {
-        return stack.getOrCreateTag().getBoolean("bool");
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.getBoolean("bool");
     }
 
     @Environment(EnvType.CLIENT)

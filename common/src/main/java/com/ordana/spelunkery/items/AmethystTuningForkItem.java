@@ -78,8 +78,8 @@ public class AmethystTuningForkItem extends Item implements IFirstPersonAnimatio
     @Override
     public InteractionResultHolder<ItemStack> use(@NotNull Level level, @NotNull Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        CompoundTag compoundTag = stack.getOrCreateTag();
-        boolean hasTag = compoundTag.contains("amethystPos");
+        CompoundTag compoundTag = stack.getTag();
+        boolean hasTag = compoundTag != null && compoundTag.contains("amethystPos");
         if (level.dimension() != Level.OVERWORLD) return new InteractionResultHolder<>(InteractionResult.PASS, stack);
 
         if (player.isSecondaryUseActive()) {
@@ -141,7 +141,8 @@ public class AmethystTuningForkItem extends Item implements IFirstPersonAnimatio
     }
 
     public int getPlayerX(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("ex");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("ex");
     }
 
     public void setPlayerZ(ItemStack stack, int amount) {
@@ -149,7 +150,8 @@ public class AmethystTuningForkItem extends Item implements IFirstPersonAnimatio
     }
 
     public int getPlayerZ(ItemStack stack) {
-        return stack.getOrCreateTag().getInt("zed");
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : tag.getInt("zed");
     }
 
     //Override
@@ -284,7 +286,8 @@ public class AmethystTuningForkItem extends Item implements IFirstPersonAnimatio
         if (tolling && entity.getUsedItemHand() == hand && entity.level() instanceof ClientLevel level) {
 
             //budding amethyst block pos
-            BlockPos blockPos = NbtUtils.readBlockPos(stack.getOrCreateTag().getCompound("amethystPos"));
+            CompoundTag tag = stack.getTag();
+            BlockPos blockPos = tag == null ? BlockPos.ZERO : NbtUtils.readBlockPos(tag.getCompound("amethystPos"));
 
             //time
             var time = level.getGameTime();
